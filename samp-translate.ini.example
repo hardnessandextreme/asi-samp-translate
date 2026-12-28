@@ -1,8 +1,9 @@
-; Copialo como samp-translate.ini en la carpeta del juego (junto a gta_sa.exe).
-; La API key de Claude NO va aqui: va en la variable de entorno de usuario SAMP_TRANSLATE_KEY.
+; samp-translate: configuracion. Va en la carpeta del juego, junto a gta_sa.exe y samp-translate.asi.
+; La API key de Claude NO va aqui: va en la variable de entorno de usuario SAMP_TRANSLATE_KEY (ver LEEME.txt).
 
 [api]
-; claude = Claude si hay key (Google de respaldo) | google = siempre Google (gratis)
+; claude = usa Claude si encuentra la key, y Google si no hay key o Claude falla.
+; google = usa siempre Google (gratis, no necesita key ni cuenta).
 engine=claude
 model=claude-haiku-5-5
 

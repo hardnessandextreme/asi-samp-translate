@@ -1,0 +1,53 @@
+samp-translate - traductor de chat espanol/ingles para SA-MP 0.3.DL-R1
+https://github.com/hardnessandextreme/asi-samp-translate
+
+REQUISITOS
+- GTA San Andreas con SA-MP 0.3.DL-R1 (otra version: el mod no hace nada).
+- Un cargador de ASI (Silent's ASI Loader, modloader...).
+
+INSTALACION
+1. Copia samp-translate.asi y samp-translate.ini a la carpeta del juego
+   (la misma donde esta gta_sa.exe).
+2. Elige el motor (paso A o B) y entra al juego. En el chat veras
+   "[TR] Traductor activo con ..." indicando que motor usa.
+
+A) GOOGLE - GRATIS, SIN CUENTA
+   No tienes que configurar nada: sin API key el mod usa Google solo.
+   Si tienes key pero quieres Google siempre, en samp-translate.ini pon:
+       engine=google
+
+B) CLAUDE - MEJOR CALIDAD, DE PAGO (centavos por sesion)
+   1. Crea una API key en la Claude Console: https://platform.claude.com
+      (seccion API Keys). La API se paga aparte de la suscripcion de
+      claude.ai: necesitas creditos en la Console.
+   2. Guarda la key en una variable de entorno de usuario de Windows
+      llamada SAMP_TRANSLATE_KEY. Hay dos formas:
+      - Con ventanas: tecla Windows, escribe "variables de entorno",
+        abre "Editar las variables de entorno de esta cuenta",
+        boton "Nueva...":
+            Nombre: SAMP_TRANSLATE_KEY
+            Valor:  tu key (empieza con sk-ant-)
+        y Aceptar.
+      - O en PowerShell (pega tu key en lugar de sk-ant-...):
+            [Environment]::SetEnvironmentVariable("SAMP_TRANSLATE_KEY", "sk-ant-...", "User")
+   3. Cierra y vuelve a abrir el juego (y el launcher de SA-MP).
+   En samp-translate.ini deja engine=claude (viene asi). Si Claude se
+   queda sin saldo o falla, el mod pasa a Google solo y te avisa.
+
+   La key NO va en el .ini ni en ningun archivo del juego: asi los
+   anticheat que revisan la carpeta no la ven. No la compartas con nadie.
+
+COMANDOS EN EL JUEGO (no llegan al servidor)
+   /tr                 enciende o apaga el traductor
+   /tr in, /tr out     solo lo que llega, o solo lo que envias
+   /tr claude          cambia a Claude
+   /tr google          cambia a Google
+   /tr stats           peticiones y gasto de la sesion
+   \texto              envia el texto tal cual, sin traducir
+
+NOTAS
+- Si una traduccion de lo que envias falla, el mensaje NO se envia:
+  nunca sale espanol sin traducir por accidente.
+- El texto del chat se envia a Anthropic (Claude) o a Google para traducirlo.
+- Problemas: mira samp-translate.log en la carpeta del juego.
+- Usalo bajo tu responsabilidad: algunos servidores prohiben ciertos mods.

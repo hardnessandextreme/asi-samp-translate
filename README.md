@@ -23,10 +23,20 @@ Todo ocurre dentro del chat normal de SA-MP: no hay ventanas externas ni teclas 
 ## Instalación
 
 1. Necesitas GTA San Andreas con **SA-MP 0.3.DL-R1** y un cargador de ASI (Silent's ASI Loader, modloader…).
-2. Copia `samp-translate.asi` a la carpeta del juego, junto a `gta_sa.exe`.
-3. Opcional: copia `samp-translate.ini.example` como `samp-translate.ini` para cambiar el motor, el modelo o el género de tu personaje.
-4. Opcional, para usar Claude: crea una **variable de entorno de usuario** `SAMP_TRANSLATE_KEY` con tu API key de Anthropic, y reinicia el juego.
-   - La key nunca va en el `.ini` ni en archivos del juego, así que los anticheat que revisan la carpeta no la ven.
+2. Descarga el zip de la [última versión](https://github.com/hardnessandextreme/asi-samp-translate/releases/latest).
+3. Copia `samp-translate.asi` y `samp-translate.ini` a la carpeta del juego, junto a `gta_sa.exe`.
+4. Elige el motor:
+   - **Google (gratis):** no configures nada. Sin API key, el mod usa Google solo. Para usar siempre Google aunque tengas key, pon `engine=google` en `samp-translate.ini`.
+   - **Claude (de pago):** crea una API key en la [Claude Console](https://platform.claude.com), sección API Keys. La API se paga aparte de la suscripción de claude.ai. Guárdala en una **variable de entorno de usuario** llamada `SAMP_TRANSLATE_KEY` y reinicia el juego. Desde PowerShell:
+
+     ```powershell
+     [Environment]::SetEnvironmentVariable("SAMP_TRANSLATE_KEY", "sk-ant-...", "User")
+     ```
+
+     También se puede desde Windows: busca "variables de entorno", abre "Editar las variables de entorno de esta cuenta" y pulsa "Nueva...".
+     Deja `engine=claude` en el `.ini` (viene así).
+
+La key **nunca** va en el `.ini` ni en archivos del juego, así que los anticheat que revisan la carpeta no la ven. El `LEEME.txt` del zip trae estos pasos.
 
 ## Uso en el juego
 
