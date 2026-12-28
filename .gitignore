@@ -1,0 +1,8 @@
+build/
+*.log
+*.ini
+*.asi
+*.old
+third_party/minhook/build/
+third_party/minhook/cmake/
+third_party/minhook/dll_resources/

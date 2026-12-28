@@ -1,0 +1,11 @@
+; Copialo como samp-translate.ini en la carpeta del juego (junto a gta_sa.exe).
+; La API key de Claude NO va aqui: va en la variable de entorno de usuario SAMP_TRANSLATE_KEY.
+
+[api]
+; claude = Claude si hay key (Google de respaldo) | google = siempre Google (gratis)
+engine=claude
+model=claude-haiku-5-5
+
+[translate]
+; genero de tu personaje, para /me y concordancias: male | female
+gender=male
