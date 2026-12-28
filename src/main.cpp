@@ -39,7 +39,6 @@ constexpr DWORD kRefNetGame = 0x2ACA24;
 constexpr int kTypeInfo = 4;
 constexpr int kTypeDebug = 8;           // mensajes del propio cliente ("Connecting...")
 constexpr DWORD kNoticeColor = 0xFF5C9BE0;
-constexpr DWORD kIncomingWaitMs = 3000;  // si la traduccion tarda mas, sale el original
 constexpr DWORD kOutgoingWaitMs = 8000;  // si tarda mas, NO se envia nada
 constexpr DWORD kSendSpacingMs = 1000;   // pausa entre trozos de un mensaje largo (anti-flood)
 constexpr size_t kChatMax = 143;         // ChatEntry::m_szText[144]
@@ -48,7 +47,8 @@ constexpr size_t kBatchMax = 15;
 constexpr size_t kContextLines = 8;
 constexpr size_t kEchoMax = 20;
 constexpr size_t kCacheMax = 5000;
-constexpr DWORD kClaudeCooldownMs = 60000;  // tras un fallo pasajero de Claude, Google durante 1 minuto
+constexpr DWORD kCooldownMs = 60000;  // tras un fallo pasajero de Claude o la IA local, Google durante 1 minuto
+DWORD g_incomingWaitMs = 3000;        // [translate] wait_ms: si la traduccion tarda mas, sale el original
 constexpr LONG kDetailedLines = 20;
 
 using AddEntryFn = void(__thiscall*)(void* chat, int type, const char* text, const char* prefix, DWORD textColor, DWORD prefixColor);
@@ -113,16 +113,19 @@ std::deque<std::string> g_context;                      // ultimas lineas entran
 std::unordered_map<std::string, std::string> g_cache;   // original -> traduccion
 std::deque<std::pair<std::string, std::string>> g_echo;  // ingles que enviaste -> tu espanol
 std::string g_apiDisabled;                              // motivo si Claude dejo de servir (key, saldo): queda Google
-bool g_claudeCooling;                                   // fallo pasajero: Google hasta g_claudeCoolUntil
-DWORD g_claudeCoolUntil;
-long g_googleRequests, g_googleFailures;
+bool g_cooling;                                         // fallo pasajero del motor elegido: Google hasta g_coolUntil
+DWORD g_coolUntil;
+long g_googleRequests, g_googleFailures, g_localRequests, g_localFailures;
 unsigned g_seq;
 tr::Usage g_total;
 long g_requests, g_failures;
 
 // Solo hilo del juego:
 bool g_inOn = true, g_outOn = true, g_haveKey;
-std::atomic<bool> g_useClaude{true};  // motor elegido: engine= en el .ini o /tr claude | /tr google
+enum Engine { kClaude, kGoogle, kLocal };
+const char* const kEngineName[] = {"Claude", "Google", "IA local"};
+std::atomic<int> g_engine{kClaude};  // motor elegido: engine= en el .ini o /tr claude | google | local
+bool g_haveLocal;                    // [local] url= valida
 LONG g_lineCount;
 std::string g_model;
 BYTE* g_samp;
@@ -208,28 +211,47 @@ std::string FixColors(const std::string& original, const std::string& translated
     return (leading ? codes[0] : "") + tr::StripColors(translated);
 }
 
+// El servidor local carga el modelo con la primera peticion: mejor ahora que con la primera linea del chat.
+void WarmLocal() {
+    std::thread([] {
+        tr::Request warm;
+        warm.lines = {"Hello, how are you?"};
+        tr::Result r = tr::TranslateLocal(warm);
+        if (r.ok) Log("IA local lista en %lu ms: \"%s\"", r.ms, tr::Utf8ToCp1252(r.lines[0]).c_str());
+        else Log("IA local no responde (%s). Uso Google hasta que responda.", r.error.c_str());
+    }).detach();
+}
+
 // ---------- hilos de red ----------
-// Claude si se puede; si no hay key, esta apagado o falla, Google. Llamar sin g_mx tomado.
+// Motor elegido (Claude o IA local) si se puede; si no hay key, esta apagado o falla, Google.
+// Llamar sin g_mx tomado.
 tr::Result TranslateAny(const tr::Request& req, const char* what) {
-    bool claude;
+    int engine;
+    bool usable;
     {
         std::lock_guard<std::mutex> lock(g_mx);
-        if (g_claudeCooling && (LONG)(GetTickCount() - g_claudeCoolUntil) >= 0) {
-            g_claudeCooling = false;
-            Log("Vuelvo a probar con Claude.");
+        if (g_cooling && (LONG)(GetTickCount() - g_coolUntil) >= 0) {
+            g_cooling = false;
+            Log("Vuelvo a probar con %s.", kEngineName[g_engine]);
         }
-        claude = g_useClaude && g_haveKey && g_apiDisabled.empty() && !g_claudeCooling;
+        engine = g_engine;
+        usable = !g_cooling && (engine == kClaude ? g_haveKey && g_apiDisabled.empty() : engine == kLocal && g_haveLocal);
     }
-    if (claude) {
-        tr::Result r = tr::Translate(req);
-        LogResult(what, "Claude", r, req.lines.size());
+    if (usable) {
+        tr::Result r = engine == kClaude ? tr::Translate(req) : tr::TranslateLocal(req);
+        LogResult(what, kEngineName[engine], r, req.lines.size());
         std::lock_guard<std::mutex> lock(g_mx);
-        AccountLocked(r);
+        if (engine == kClaude) {
+            AccountLocked(r);
+        } else {
+            ++g_localRequests;
+            if (!r.ok) ++g_localFailures;
+        }
         if (r.ok) return r;
-        if (g_apiDisabled.empty() && !g_claudeCooling) {  // fallo pasajero (red, saturado): no esperar a Claude cada vez
-            g_claudeCooling = true;
-            g_claudeCoolUntil = GetTickCount() + kClaudeCooldownMs;
-            Log("Claude fallo: uso Google durante %lu s.", kClaudeCooldownMs / 1000);
+        if (g_apiDisabled.empty() && !g_cooling) {  // fallo pasajero (red, servidor apagado): no esperarlo cada vez
+            g_cooling = true;
+            g_coolUntil = GetTickCount() + kCooldownMs;
+            Log("%s fallo: uso Google durante %lu s.", kEngineName[engine], kCooldownMs / 1000);
         }
     }
     tr::Result g = tr::TranslateGoogle(req);
@@ -253,7 +275,9 @@ void IncomingWorker() {
         tr::Request req;
         {
             std::lock_guard<std::mutex> lock(g_mx);
-            while (!g_inJobs.empty() && seqs.size() < kBatchMax) {
+            // IA local: de a una linea, que sale apenas esta lista (en CPU un lote de 15 tarda demasiado).
+            size_t batchMax = g_engine == kLocal && g_haveLocal && !g_cooling ? 1 : kBatchMax;
+            while (!g_inJobs.empty() && seqs.size() < batchMax) {
                 unsigned seq = g_inJobs.front();
                 g_inJobs.pop_front();
                 Line* l = FindLine(seq);
@@ -351,7 +375,7 @@ void Pump(bool allowSend) {
             if (!f.ready && (LONG)(now - f.deadline) < 0) break;
             if (!f.ready) {
                 f.out = f.text;
-                Log("entrante #%u sin traduccion a tiempo (%lu ms): sale en ingles", f.seq, kIncomingWaitMs);
+                Log("entrante #%u sin traduccion a tiempo (%lu ms): sale en ingles", f.seq, g_incomingWaitMs);
             }
             show.push_back(std::move(f));
             g_lines.pop_front();
@@ -449,7 +473,7 @@ void __fastcall HookAddEntry(void* chat, void* /*edx*/, int type, const char* te
     }
     l.seq = ++g_seq;
     if (!l.ready) {
-        l.deadline = GetTickCount() + kIncomingWaitMs;
+        l.deadline = GetTickCount() + g_incomingWaitMs;
         g_inJobs.push_back(l.seq);
         g_cvIn.notify_one();
     }
@@ -474,23 +498,25 @@ void HandleTr(const std::string& s) {
     } else if (arg == "out") {
         g_outOn = !g_outOn;
         Notice(std::string("Traduccion de lo que envias: ") + onOff(g_outOn) + ".");
-    } else if (arg == "claude" || arg == "google") {
-        g_useClaude = arg == "claude";
+    } else if (arg == "claude" || arg == "google" || arg == "local") {
+        g_engine = arg == "claude" ? kClaude : arg == "local" ? kLocal : kGoogle;
         std::lock_guard<std::mutex> lock(g_mx);
-        g_claudeCooling = false;
-        if (g_useClaude && !g_haveKey) NoticeLocked("No hay key de Claude (SAMP_TRANSLATE_KEY): sigo con Google.");
-        else if (g_useClaude && !g_apiDisabled.empty()) NoticeLocked("Claude esta apagado: " + g_apiDisabled + " Sigo con Google.");
-        else NoticeLocked(g_useClaude ? "Motor: Claude (Google de respaldo)." : "Motor: Google (gratis).");
+        g_cooling = false;
+        if (g_engine == kClaude && !g_haveKey) NoticeLocked("No hay key de Claude (SAMP_TRANSLATE_KEY): sigo con Google.");
+        else if (g_engine == kClaude && !g_apiDisabled.empty()) NoticeLocked("Claude esta apagado: " + g_apiDisabled + " Sigo con Google.");
+        else if (g_engine == kLocal && !g_haveLocal) NoticeLocked("La IA local no esta configurada ([local] en el .ini): sigo con Google.");
+        else if (g_engine == kLocal) NoticeLocked("Motor: IA local (Google de respaldo)."), WarmLocal();
+        else NoticeLocked(g_engine == kClaude ? "Motor: Claude (Google de respaldo)." : "Motor: Google (gratis).");
     } else if (arg == "stats") {
         std::lock_guard<std::mutex> lock(g_mx);
         // Precios de Claude Haiku 5.5 por millon de tokens: entrada 0.10, salida 0.50, cache leida 0.01, cache escrita 0.125.
         double usd = (g_total.in * 0.10 + g_total.out * 0.50 + g_total.cacheRead * 0.01 + g_total.cacheWrite * 0.125) / 1e6;
-        char buf[220];
-        snprintf(buf, sizeof buf, "Claude: %ld peticiones (%ld fallidas), aprox US$%.4f. Google: %ld (%ld fallidas), gratis.",
-                 g_requests, g_failures, usd, g_googleRequests, g_googleFailures);
+        char buf[240];
+        snprintf(buf, sizeof buf, "Claude: %ld peticiones (%ld fallidas), aprox US$%.4f. IA local: %ld (%ld). Google: %ld (%ld).",
+                 g_requests, g_failures, usd, g_localRequests, g_localFailures, g_googleRequests, g_googleFailures);
         NoticeLocked(buf);
     } else {
-        Notice("Uso: /tr (on/off), /tr in, /tr out, /tr claude, /tr google, /tr stats. \\texto envia sin traducir.");
+        Notice("Uso: /tr (on/off), /tr in, /tr out, /tr claude, /tr local, /tr google, /tr stats. \\texto envia sin traducir.");
     }
 }
 
@@ -569,14 +595,17 @@ DWORD WINAPI InitThread(LPVOID) {
     Log("==================== samp-translate %s ====================", kVersion);
     Log("Proceso: %s (pid %lu)", exe, GetCurrentProcessId());
 
-    char buf[128];
+    char buf[1024];
     GetPrivateProfileStringA("api", "model", "claude-haiku-5-5", buf, sizeof buf, g_iniPath);
     g_model = buf;
     GetPrivateProfileStringA("api", "engine", "claude", buf, sizeof buf, g_iniPath);
-    g_useClaude = _stricmp(buf, "google") != 0;
+    g_engine = !_stricmp(buf, "google") ? kGoogle : !_stricmp(buf, "local") ? kLocal : kClaude;
     GetPrivateProfileStringA("translate", "gender", "male", buf, sizeof buf, g_iniPath);
     std::string gender = buf;
-    Log("Config: engine=%s model=%s gender=%s (de %s)", g_useClaude ? "claude" : "google", g_model.c_str(), gender.c_str(), g_iniPath);
+    g_incomingWaitMs = GetPrivateProfileIntA("translate", "wait_ms", 3000, g_iniPath);
+    if (g_incomingWaitMs < 500 || g_incomingWaitMs > 20000) g_incomingWaitMs = 3000;
+    Log("Config: engine=%s model=%s gender=%s wait_ms=%lu (de %s)", kEngineName[g_engine], g_model.c_str(), gender.c_str(),
+        g_incomingWaitMs, g_iniPath);
 
     std::string key;
     const char* where = tr::FindKey(key);
@@ -585,6 +614,16 @@ DWORD WINAPI InitThread(LPVOID) {
     else Log("API key: NO encontrada (variable de usuario SAMP_TRANSLATE_KEY). Se usara Google (gratis).");
     tr::Init(key, g_model, gender);
     SecureZeroMemory(key.data(), key.size());
+
+    char url[512], localModel[256], extra[1024];
+    GetPrivateProfileStringA("local", "url", "http://127.0.0.1:11434/v1/chat/completions", url, sizeof url, g_iniPath);
+    GetPrivateProfileStringA("local", "model", "hy-mt2", localModel, sizeof localModel, g_iniPath);
+    GetPrivateProfileStringA("local", "extra", "", extra, sizeof extra, g_iniPath);
+    std::string err;
+    g_haveLocal = *localModel && tr::InitLocal(url, localModel, extra, err);
+    if (g_haveLocal) Log("IA local: %s, modelo %s%s%s", url, localModel, *extra ? ", extra " : "", extra);
+    else if (*localModel) Log("IA local NO configurada: %s", err.c_str());
+    if (g_haveLocal && g_engine == kLocal) WarmLocal();
 
     DWORD start = GetTickCount();
     HMODULE samp = nullptr;
@@ -636,9 +675,9 @@ DWORD WINAPI InitThread(LPVOID) {
     Log("OK: traductor activo.");
     Log("Mods .asi cargados:");
     LogGameModules();
-    Notice(g_useClaude && g_haveKey
-               ? "Traductor activo con Claude (Google de respaldo). /tr lo apaga, \\texto envia sin traducir, /tr ayuda."
-               : "Traductor activo con Google (gratis). /tr lo apaga, \\texto envia sin traducir, /tr ayuda.");
+    int engine = g_engine == kClaude && !g_haveKey ? kGoogle : g_engine == kLocal && !g_haveLocal ? kGoogle : (int)g_engine;
+    Notice(std::string("Traductor activo con ") + kEngineName[engine] + (engine == kGoogle ? " (gratis)" : " (Google de respaldo)") +
+           ". /tr lo apaga, \\texto envia sin traducir, /tr ayuda.");
     return 0;
 }
 

@@ -8,7 +8,7 @@ REQUISITOS
 INSTALACION
 1. Copia samp-translate.asi y samp-translate.ini a la carpeta del juego
    (la misma donde esta gta_sa.exe).
-2. Elige el motor (paso A o B) y entra al juego. En el chat veras
+2. Elige el motor (paso A, B o C) y entra al juego. En el chat veras
    "[TR] Traductor activo con ..." indicando que motor usa.
 
 A) GOOGLE - GRATIS, SIN CUENTA
@@ -37,10 +37,26 @@ B) CLAUDE - MEJOR CALIDAD, DE PAGO (centavos por sesion)
    La key NO va en el .ini ni en ningun archivo del juego: asi los
    anticheat que revisan la carpeta no la ven. No la compartas con nadie.
 
+C) IA LOCAL - GRATIS, SIN LIMITES, CORRE EN TU PC
+   1. Instala Ollama: https://ollama.com/download
+   2. Abre una terminal (cmd) en la carpeta "local" de este zip y ejecuta:
+          ollama create hy-mt2 -f Modelfile
+      Descarga el modelo de traduccion Hy-MT2 (~1.1 GB) con la plantilla
+      correcta.
+   3. En samp-translate.ini pon:
+          engine=local      (seccion [api])
+          model=hy-mt2      (seccion [local])
+          wait_ms=5000      (seccion [translate]; subelo si tu PC es lenta)
+   4. Deja Ollama abierto mientras juegas (se abre solo con Windows).
+   Si la IA local no responde, el mod usa Google hasta que vuelva.
+   Sirve cualquier programa con la API de OpenAI (LM Studio, llama.cpp,
+   KoboldCpp, Jan...) y cualquier modelo: cambia url y model en [local].
+
 COMANDOS EN EL JUEGO (no llegan al servidor)
    /tr                 enciende o apaga el traductor
    /tr in, /tr out     solo lo que llega, o solo lo que envias
    /tr claude          cambia a Claude
+   /tr local           cambia a la IA local
    /tr google          cambia a Google
    /tr stats           peticiones y gasto de la sesion
    \texto              envia el texto tal cual, sin traducir
@@ -49,5 +65,6 @@ NOTAS
 - Si una traduccion de lo que envias falla, el mensaje NO se envia:
   nunca sale espanol sin traducir por accidente.
 - El texto del chat se envia a Anthropic (Claude) o a Google para traducirlo.
+  Con la IA local no sale de tu PC.
 - Problemas: mira samp-translate.log en la carpeta del juego.
 - Usalo bajo tu responsabilidad: algunos servidores prohiben ciertos mods.

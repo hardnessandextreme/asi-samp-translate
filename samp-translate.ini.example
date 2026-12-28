@@ -2,11 +2,25 @@
 ; La API key de Claude NO va aqui: va en la variable de entorno de usuario SAMP_TRANSLATE_KEY (ver LEEME.txt).
 
 [api]
-; claude = usa Claude si encuentra la key, y Google si no hay key o Claude falla.
+; claude = usa Claude si encuentra la key.
+; local  = usa la IA de tu PC (seccion [local]).
 ; google = usa siempre Google (gratis, no necesita key ni cuenta).
+; Con claude o local, si fallan o no estan, el mod pasa a Google solo.
 engine=claude
 model=claude-haiku-5-5
+
+[local]
+; Cualquier programa de IA local con la API de OpenAI: Ollama, LM Studio, llama.cpp, KoboldCpp, Jan...
+; url: Ollama = http://127.0.0.1:11434/v1/chat/completions, LM Studio = http://127.0.0.1:1234/v1/chat/completions
+url=http://127.0.0.1:11434/v1/chat/completions
+; model: el nombre del modelo en ese programa (ver LEEME.txt).
+model=hy-mt2
+; extra: opcional, JSON que se agrega a cada peticion. Ej: {"temperature":0.2}
+extra=
 
 [translate]
 ; genero de tu personaje, para /me y concordancias: male | female
 gender=male
+; milisegundos que se espera una traduccion de lo que llega antes de mostrar el original.
+; Sube a 5000-8000 si tu IA local es lenta.
+wait_ms=3000

@@ -15,10 +15,11 @@ Todo ocurre dentro del chat normal de SA-MP: no hay ventanas externas ni teclas 
 | Motor | Costo | Calidad |
 |---|---|---|
 | **Claude** (Haiku 5.5) | De pago, centavos por sesión (`/tr stats` muestra el gasto) | Entiende la jerga de rol y el contexto de la conversación |
+| **IA local** (en tu PC) | Gratis, sin límites | Parecida a Google con un modelo chico; mejor con modelos más grandes si tu PC aguanta |
 | **Google** (sin cuenta) | Gratis | Buena para mensajes del servidor; floja con la jerga |
 
-- Si hay una API key de Claude, se usa Claude y Google queda de respaldo.
-- Si Claude falla, se queda sin saldo o no hay key, el mod pasa solo a Google.
+- El motor se elige con `engine=` en `samp-translate.ini` (`claude`, `local` o `google`), o en el juego con `/tr claude`, `/tr local` y `/tr google`.
+- Si Claude o la IA local fallan, o no están configurados, el mod pasa solo a Google.
 
 ## Instalación
 
@@ -36,7 +37,43 @@ Todo ocurre dentro del chat normal de SA-MP: no hay ventanas externas ni teclas 
      También se puede desde Windows: busca "variables de entorno", abre "Editar las variables de entorno de esta cuenta" y pulsa "Nueva...".
      Deja `engine=claude` en el `.ini` (viene así).
 
+   - **IA local (gratis):** mira la sección siguiente.
+
 La key **nunca** va en el `.ini` ni en archivos del juego, así que los anticheat que revisan la carpeta no la ven. El `LEEME.txt` del zip trae estos pasos.
+
+## IA local
+
+El mod habla con cualquier programa de IA local que use la API de chat de OpenAI: Ollama, LM Studio, llama.cpp (`llama-server`), KoboldCpp, Jan… Cada quien elige el modelo que su PC pueda mover.
+
+El modelo recibe solo texto limpio, igual que Google: el mod quita los colores, protege nombres, comandos y teclas, y expande la jerga. Por eso alcanza un modelo chico hecho solo para traducir.
+
+**Recomendado para empezar: [Hy-MT2 1.8B](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF)** de Tencent (Apache-2.0, ~1.1 GB). En una laptop con un i5 de 11.ª generación y sin tarjeta de video dedicada traduce una línea de chat en 1 a 2 segundos.
+
+1. Instala [Ollama](https://ollama.com/download).
+2. Abre una terminal en la carpeta `local` del zip y ejecuta:
+
+   ```bat
+   ollama create hy-mt2 -f Modelfile
+   ```
+
+   Descarga el modelo y le pone la plantilla correcta. La que Ollama arma sola para este modelo está rota y le hace responder basura.
+3. En `samp-translate.ini`:
+
+   ```ini
+   [api]
+   engine=local
+
+   [local]
+   model=hy-mt2
+
+   [translate]
+   wait_ms=5000
+   ```
+
+   `wait_ms` es cuánto se espera una traducción antes de mostrar el original en inglés. Súbelo si tu PC es lenta.
+4. Ollama tiene que estar abierto mientras juegas (se abre solo con Windows).
+
+**Otro programa u otro modelo:** cambia `url` y `model` en `[local]`. Por ejemplo, LM Studio usa `url=http://127.0.0.1:1234/v1/chat/completions`. Los modelos más grandes traducen mejor pero tardan más. Para pasar parámetros propios del programa, usa `extra=` con un JSON, por ejemplo `extra={"temperature":0.2}`.
 
 ## Uso en el juego
 
@@ -44,7 +81,7 @@ La key **nunca** va en el `.ini` ni en archivos del juego, así que los antichea
 |---|---|
 | `/tr` | Enciende o apaga el traductor |
 | `/tr in` / `/tr out` | Solo el entrante o solo el saliente |
-| `/tr claude` / `/tr google` | Cambia de motor |
+| `/tr claude` / `/tr local` / `/tr google` | Cambia de motor |
 | `/tr stats` | Peticiones y gasto de la sesión |
 | `\texto` | Envía el texto tal cual, sin traducir |
 
@@ -52,7 +89,7 @@ Si una traducción saliente falla, el mensaje **no se envía**: nunca sale espa�
 
 ## Privacidad
 
-El texto del chat se envía al motor activo, Anthropic (Claude) o Google, para traducirlo. No se envía nada más.
+El texto del chat se envía al motor activo para traducirlo: Anthropic (Claude), Google o tu propia IA local, que no sale de tu PC. No se envía nada más.
 
 ## Compilar
 

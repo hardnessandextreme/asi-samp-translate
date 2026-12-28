@@ -5,6 +5,7 @@
 #include <winhttp.h>
 #include <cctype>
 #include <cstring>
+#include <functional>
 #include "../third_party/nlohmann/json.hpp"
 
 using json = nlohmann::json;
@@ -156,7 +157,11 @@ std::string BuildOutgoing(const Outgoing& o, const std::string& body) {
 namespace {
 
 std::string g_key, g_model = "claude-haiku-5-5", g_gender = "male";
-HINTERNET g_session, g_connect, g_google;
+HINTERNET g_session, g_connect, g_google, g_local;
+std::wstring g_localPath;
+bool g_localSecure;
+std::string g_localModel;
+json g_localExtra = json::object();
 
 // Fijo: se cachea en la API (prompt caching) y cada peticion lo relee barato.
 const char kSystemPrompt[] = R"(You are the live chat translator for a GTA San Andreas Multiplayer (SA-MP) roleplay server. The player is a native Spanish speaker on an English-speaking server. You translate between English and Latin American neutral Spanish, in real time, line by line.
@@ -195,14 +200,14 @@ std::wstring Widen(const std::string& s) { return ToWide(s, CP_UTF8); }
 
 // Peticion HTTPS. Devuelve el cuerpo; status = codigo HTTP o 0 si fallo la red.
 std::string Http(HINTERNET connect, const wchar_t* verb, const std::wstring& path, const std::wstring& headers,
-                 const std::string& body, int& status, std::string& err) {
+                 const std::string& body, int& status, std::string& err, bool secure = true) {
     status = 0;
     if (!connect) {
         err = "WinHTTP no inicializado";
         return {};
     }
     HINTERNET req = WinHttpOpenRequest(connect, verb, path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                       WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
     std::string out;
     if (req) {
         DWORD code = 0, size = sizeof code;
@@ -368,6 +373,43 @@ bool GoogleCall(const std::string& sl, const std::string& tl, const std::string&
     return true;
 }
 
+// IA local: una peticion de chat. Prompt minimo: el "Default Translation" de Hy-MT2; a un modelo de chat
+// comun tambien le basta.
+bool LocalCall(bool toEnglish, const std::string& text, std::string& out, Result& r) {
+    json body = {{"model", g_localModel},
+                 {"messages", json::array({{{"role", "user"},
+                                            {"content", std::string("Translate the following text into ") +
+                                                            (toEnglish ? "English" : "Latin American Spanish") +
+                                                            ". Note that you should only output the translated result "
+                                                            "without any additional explanation:\n\n" + text}}})},
+                 {"stream", false},
+                 {"max_tokens", 64 + (int)text.size()}};  // tope: un modelo chico puede entrar en bucle
+    for (const auto& kv : g_localExtra.items()) body[kv.key()] = kv.value();
+    std::string resp = Http(g_local, L"POST", g_localPath, L"Content-Type: application/json\r\n",
+                            body.dump(-1, ' ', false, json::error_handler_t::replace), r.status, r.error, g_localSecure);
+    if (r.status != 200) {
+        if (r.status) r.error = "IA local HTTP " + std::to_string(r.status) + ": " + resp.substr(0, 200);
+        return false;
+    }
+    json j = json::parse(resp, nullptr, false);
+    const json* msg = j.is_object() && j.contains("choices") && j["choices"].is_array() && !j["choices"].empty()
+                          ? &j["choices"][0]["message"] : nullptr;
+    if (!msg || !msg->is_object() || !msg->contains("content") || !(*msg)["content"].is_string()) {
+        r.error = "IA local: respuesta inesperada " + resp.substr(0, 200);
+        return false;
+    }
+    out = (*msg)["content"].get<std::string>();
+    size_t think = out.find("</think>");  // modelos que razonan en voz alta
+    if (think != std::string::npos) out = out.substr(think + 8);
+    size_t a = out.find_first_not_of(" \r\n\t"), b = out.find_last_not_of(" \r\n\t");
+    out = a == std::string::npos ? "" : out.substr(a, b - a + 1);
+    if (j.contains("usage") && j["usage"].is_object()) {
+        r.usage.in += j["usage"].value("prompt_tokens", 0L);
+        r.usage.out += j["usage"].value("completion_tokens", 0L);
+    }
+    return !out.empty() || (r.error = "IA local: respuesta vacia", false);
+}
+
 std::vector<std::string> SplitLines(const std::string& s) {
     std::vector<std::string> out(1);
     for (char c : s) {
@@ -448,10 +490,29 @@ size_t CapWord(const std::string& s, size_t i) {
 // ponytail: heuristica; un nombre suelto de una palabra ("mike", "Mike") se traduce igual.
 // afterAction: el trozo venia tras "* ", "** " o "> " (accion): ahi empieza con el nombre, no es frase.
 std::string Protect(const std::string& s, std::vector<std::string>& terms, bool afterAction) {
+    // Etiquetas de servidor con traduccion fija, y siglas de chat que todos entienden tal cual.
+    static const std::pair<const char*, const char*> fixed[] = {{"(Windows Open)", "(ventanas abiertas)"},
+                                                                {"(Windows Closed)", "(ventanas cerradas)"}};
+    static const char* const keep[] = {"afk", "lol", "lmao", "xd", "ooc", "OOC", "IC", "AFK", "LOL", "XD"};
     std::string out;
     size_t i = 0;
     while (i < s.size()) {
         bool boundary = i == 0 || !(WordChar(s[i - 1]) || isdigit((unsigned char)s[i - 1]) || s[i - 1] == '\'');
+        const char* term = nullptr;
+        size_t len = 0;
+        for (const auto& f : fixed)
+            if (s.compare(i, strlen(f.first), f.first) == 0) term = f.second, len = strlen(f.first);
+        for (const char* k : keep) {
+            size_t n = strlen(k);
+            if (!term && boundary && s.compare(i, n, k) == 0 && (i + n == s.size() || !WordChar(s[i + n])))
+                term = k, len = n;
+        }
+        if (term) {
+            terms.push_back(term);
+            out += "ZQ" + std::to_string(terms.size());
+            i += len;
+            continue;
+        }
         size_t cmd = boundary && s[i] == '/' ? i + 1 : 0;  // "/trash" no es "/basura"
         while (cmd && cmd < s.size() && (isalnum((unsigned char)s[cmd]) || s[cmd] == '_')) ++cmd;
         bool key = boundary && i > 0 && isupper((unsigned char)s[i]) && s[i] != 'I' && s[i] != 'A' &&
@@ -519,10 +580,8 @@ std::string ExpandSlang(const std::string& s) {
         {"thx", "thanks"}, {"lets", "let's"}, {"np", "no problem"}, {"ppl", "people"}, {"cuz", "because"}, {"bc", "because"},
         {"holmes", "buddy"}, {"homie", "buddy"}, {"homes", "buddy"}, {"dawg", "buddy"}, {"rp", "roleplay"},
         {"bruh", "bro"}, {"yea", "yeah"}, {"ye", "yeah"}};
-    std::string out, in = s;
-    for (const char* tag : {"(Windows Open)", "(Windows Closed)"})  // "Windows" con mayuscula: Google cree que es el sistema
-        for (size_t at; (at = in.find(tag)) != std::string::npos;)
-            for (size_t k = at; k < at + strlen(tag); ++k) in[k] = (char)tolower((unsigned char)in[k]);
+    std::string out;
+    const std::string& in = s;
     size_t i = 0;
     while (i < in.size()) {
         if (!isalpha((unsigned char)in[i])) {
@@ -556,6 +615,15 @@ std::string ExpandSlang(const std::string& s) {
 // "gracias hermano," -> "gracias bro,": Google pone "brother" o hasta "sister car".
 // Solo como vocativo (antes de , . ! ? o al final), no "mi hermano." ni "un hermano mayor".
 std::string Vocative(std::string s) {
+    // "rolear" no esta en los diccionarios: la IA local lo traduce "complain".
+    static const std::pair<const char*, const char*> rp[] = {{"rolear", "hacer roleplay"}, {"roleando", "haciendo roleplay"},
+                                                             {"roleamos", "hacemos roleplay"}, {"roleas", "haces roleplay"},
+                                                             {"rolea", "hace roleplay"}, {"roleo", "hago roleplay"}};
+    for (const auto& w : rp) {
+        size_t n = strlen(w.first);
+        for (size_t at = s.find(w.first); at != std::string::npos; at = s.find(w.first, at + 1))
+            if ((at == 0 || !WordChar(s[at - 1])) && (at + n == s.size() || !WordChar(s[at + n]))) s.replace(at, n, w.second);
+    }
     for (const char* w : {"hermano", "Hermano", "carnal", "Carnal"}) {
         size_t n = strlen(w);
         for (size_t at = s.find(w); at != std::string::npos; at = s.find(w, at + 1)) {
@@ -564,7 +632,10 @@ std::string Vocative(std::string s) {
             bool after = e == s.size() || strchr(",.!?;", s[e]);
             std::string prev = at >= 3 ? s.substr(at - 3, 3) : "";
             bool owned = prev == "un " || prev == "mi " || prev == "tu " || prev == "su " || prev == "el " || prev == "al ";
-            if (before && after && !owned) s.replace(at, n, isupper((unsigned char)w[0]) ? "Bro" : "bro");
+            if (!before || !after || owned) continue;
+            bool comma = at == 0 || s[at - 1] == ',' || (at >= 2 && s[at - 2] == ',');
+            s.replace(at, n, isupper((unsigned char)w[0]) ? "Bro" : comma ? "bro" : ", bro");  // "auto, bro": sin coma sale "brother car"
+            if (!comma && at > 0 && s[at - 1] == ' ') s.erase(at - 1, 1);
         }
     }
     return s;
@@ -574,13 +645,28 @@ std::string Vocative(std::string s) {
 std::string FixGoogleWords(const std::string& original, std::string t) {
     struct Fix { const char *en, *bad, *good; };
     for (const Fix& f : {Fix{"discord", "discordia", "Discord"}, Fix{"Discord", "Discordia", "Discord"},
-                         Fix{"skin", "piel", "skin"}, Fix{"PM ", "MP ", "PM "}}) {
+                         Fix{"skin", "piel", "skin"}, Fix{"PM ", "MP ", "PM "}, Fix{"PM from", "PM desde", "PM de"},
+                         Fix{"car", "coche", "auto"}}) {
         if (original.find(f.en) == std::string::npos) continue;
         for (size_t at; (at = t.find(f.bad)) != std::string::npos;) t.replace(at, strlen(f.bad), f.good);
     }
     if (original.find(": ") != std::string::npos)  // "dice:cuanto" -> "dice: cuanto"
         for (size_t at = t.find(':'); at != std::string::npos; at = t.find(':', at + 1))
             if (at + 1 < t.size() && WordChar(t[at + 1])) t.insert(at + 1, " ");
+    return t;
+}
+
+std::string Trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+// Los modelos de IA ponen el dialogo entre comillas: 'dice: "Vuelvo enseguida".' Si el original no tenia, fuera.
+std::string DropAddedQuotes(const std::string& original, std::string t) {
+    for (const char* q : {"\"", u8"\u201C", u8"\u201D", u8"\u00AB", u8"\u00BB"})
+        if (original.find(q) != std::string::npos) return t;
+    for (const char* q : {"\"", u8"\u201C", u8"\u201D", u8"\u00AB", u8"\u00BB"})
+        for (size_t at; (at = t.find(q)) != std::string::npos;) t.erase(at, strlen(q));
     return t;
 }
 
@@ -593,10 +679,16 @@ std::string DropSubject(const std::string& s) {
 
 }  // namespace
 
-Result TranslateGoogle(const Request& req) {
+namespace {
+
+// Traductor de texto plano (Google o IA local): text puede traer varias lineas unidas por \n.
+using PlainCall = std::function<bool(const std::string& text, std::string& out, Result& r)>;
+
+// join: varios trozos en una sola llamada (Google: rapido). Sin join, uno por llamada (IA local en CPU: un lote
+// largo puede tardar mas que la espera del juego y se pierde entero).
+Result TranslatePlain(const Request& req, const PlainCall& call, bool join) {
     Result r;
     DWORD start = GetTickCount();
-    std::string sl = req.toEnglish ? "es" : "auto", tl = req.toEnglish ? "en" : "es";
     bool me = req.toEnglish && req.kind == "me";
     std::string subject = g_gender == "female" ? "Ella " : u8"\u00C9l ";
 
@@ -616,31 +708,31 @@ Result TranslateGoogle(const Request& req) {
         std::string joined, out;
         for (size_t i = 0; i < todo.size(); ++i) joined += (i ? "\n" : "") + todo[i]->text;
         std::vector<std::string> got;
-        if (GoogleCall(sl, tl, joined, out, r)) got = SplitLines(out);
-        if (r.status == 200 && got.size() != todo.size()) {  // Google junto o partio lineas: de a uno
+        if (join && call(joined, out, r)) got = SplitLines(out);
+        if ((r.status == 200 || !join) && got.size() != todo.size()) {  // sin join, o junto/partio lineas: de a uno
             got.clear();
             for (Piece* p : todo) {
-                if (!GoogleCall(sl, tl, p->text, out, r)) break;
+                if (!call(p->text, out, r)) break;
                 got.push_back(out);
             }
         }
         for (size_t i = 0; i < got.size() && i < todo.size(); ++i) {
             Piece& p = *todo[i];
             if (!Restore(got[i], p.terms)) {  // se perdio un ZQ: este trozo otra vez, sin proteger nombres
-                if (!GoogleCall(sl, tl, ExpandSlang(p.original), out, r)) {
+                if (!call(ExpandSlang(p.original), out, r)) {
                     got.resize(i);
                     break;
                 }
                 got[i] = out;
             }
-            p.text = FixGoogleWords(p.original, got[i]);
+            p.text = FixGoogleWords(p.original, DropAddedQuotes(p.original, Trim(got[i])));
             if (me && i == 0) p.text = DropSubject(p.text);
             if (islower((unsigned char)p.original[0])) LowerFirst(p.text);  // " twists the key" -> "gira", no "Gira"
             else if (isupper((unsigned char)p.original[0])) UpperFirst(p.text);
         }
         if (got.size() != todo.size()) {
             r.ms = GetTickCount() - start;
-            if (r.error.empty()) r.error = "Google: no tradujo todo";
+            if (r.error.empty()) r.error = "no tradujo todo";
             return r;
         }
     }
@@ -654,6 +746,37 @@ Result TranslateGoogle(const Request& req) {
     r.status = 200;
     r.ms = GetTickCount() - start;
     return r;
+}
+
+}  // namespace
+
+Result TranslateGoogle(const Request& req) {
+    std::string sl = req.toEnglish ? "es" : "auto", tl = req.toEnglish ? "en" : "es";
+    return TranslatePlain(req, [&](const std::string& t, std::string& o, Result& r) { return GoogleCall(sl, tl, t, o, r); }, true);
+}
+
+bool InitLocal(const std::string& url, const std::string& model, const std::string& extra, std::string& err) {
+    std::wstring w = Widen(url);
+    wchar_t host[256], path[1024];
+    URL_COMPONENTS u = {sizeof u};
+    u.lpszHostName = host;
+    u.dwHostNameLength = 256;
+    u.lpszUrlPath = path;
+    u.dwUrlPathLength = 1024;
+    if (!WinHttpCrackUrl(w.c_str(), 0, 0, &u)) return err = "url no valida: " + url, false;
+    if (!extra.empty()) {
+        g_localExtra = json::parse(extra, nullptr, false);
+        if (!g_localExtra.is_object()) return g_localExtra = json::object(), err = "extra no es un objeto JSON: " + extra, false;
+    }
+    g_localSecure = u.nScheme == INTERNET_SCHEME_HTTPS;
+    g_localPath = path;
+    g_localModel = model;
+    g_local = g_session ? WinHttpConnect(g_session, host, u.nPort, 0) : nullptr;
+    return g_local || (err = "WinHTTP no inicializado", false);
+}
+
+Result TranslateLocal(const Request& req) {
+    return TranslatePlain(req, [&](const std::string& t, std::string& o, Result& r) { return LocalCall(req.toEnglish, t, o, r); }, false);
 }
 
 }  // namespace tr

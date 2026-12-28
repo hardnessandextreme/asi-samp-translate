@@ -51,4 +51,14 @@ void Init(const std::string& apiKey, const std::string& model, const std::string
 Result Translate(const Request& req);        // Claude
 Result TranslateGoogle(const Request& req);  // Google gratis (sin key): respaldo cuando Claude no esta
 
+// ---------- IA local ----------
+// Cualquier servidor con la API de chat de OpenAI: Ollama, LM Studio, llama.cpp (llama-server), KoboldCpp, Jan...
+// url: endpoint completo, p. ej. http://127.0.0.1:11434/v1/chat/completions. model: nombre en ese servidor.
+// extra: objeto JSON opcional que se mezcla en cada peticion ({"temperature":0.2}, {"think":false}...).
+// Llamar despues de Init. false + err si la url o extra no sirven.
+bool InitLocal(const std::string& url, const std::string& model, const std::string& extra, std::string& err);
+// Mismo preparado que Google (colores fuera, nombres protegidos, jerga expandida): el modelo solo traduce texto
+// plano, asi sirven hasta modelos chicos hechos solo para traducir.
+Result TranslateLocal(const Request& req);
+
 }  // namespace tr

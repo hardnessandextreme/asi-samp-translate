@@ -149,6 +149,15 @@ Endpoint no oficial `translate.googleapis.com/translate_a/single?client=gtx`: si
   - Se conservan `** `, `> `, `(( `, ` ))` y la mayúscula o minúscula inicial del original.
 - `selftest.exe --compare pares.tsv` traduce con Google las líneas de una sesión real para compararlas con Claude.
 
+### IA local (cualquier servidor compatible con OpenAI)
+
+- `[local] url` + `model` (+ `extra` JSON opcional). `POST` a `/v1/chat/completions`, sin streaming.
+- Usa el mismo preparado que Google (`TranslatePlain` en `src/engine.cpp`): el modelo solo recibe texto plano con el prompt "Default Translation" de Hy-MT2, así sirven modelos chicos especializados en traducción.
+- Quita `<think>…</think>` de modelos que razonan y las comillas que el modelo agrega si el original no tenía.
+- Al arrancar se manda una traducción de calentamiento para que el servidor cargue el modelo antes del primer chat.
+- Si falla, Google por 60 s y se vuelve a intentar. `[translate] wait_ms` sube la espera del entrante para PCs lentas.
+- `local/Modelfile` crea `hy-mt2` en Ollama con la plantilla oficial de Tencent; la que Ollama genera sola para ese GGUF no pasa el texto al modelo.
+
 ## 5. Hilos y estabilidad
 
 - **Hilo principal (juego):** los hooks y el bombeo por frame. No espera red ni hace I/O de disco.

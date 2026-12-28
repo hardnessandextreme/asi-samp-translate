@@ -3,6 +3,7 @@
 //   selftest.exe --google -> ademas traduce ejemplos con Google (gratis)
 //   selftest.exe --live   -> Google y tambien Claude (gasta centavos)
 #include <cassert>
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -109,7 +110,7 @@ static void TestGoogle() {
     Request bro = Sample(true, "ic", "¿" "Como puedo conseguir un auto hermano?");
     Show("Google saliente hermano", bro, true);
     r = TranslateGoogle(bro);
-    assert(r.ok && r.lines[0].find("bro") != std::string::npos && r.lines[0].find("sister") == std::string::npos);
+    assert(r.ok && r.lines[0].find(", bro") != std::string::npos && r.lines[0].find("sister") == std::string::npos);
     r = TranslateGoogle(Sample(true, "ic", "yo veo el suelo negro"));
     assert(r.ok && r.lines[0].rfind("I ", 0) == 0);  // minuscula del original, pero "I" sigue mayuscula
 
@@ -156,8 +157,17 @@ static void TestLive() {
 // Compara Google con las traducciones de Claude de una sesion real.
 // Entrada (Windows-1252, TSV): in|out <tab> kind <tab> original <tab> traduccion de Claude.
 // Salida: la misma fila con la traduccion de Google al final.
-static void Compare(const char* path) {
+// Motor: Google, o la IA local si se da modelo (selftest.exe --compare pares.tsv modelo [url]).
+// Al final: tiempos por lote, para ver si alcanza el limite de 3 s del juego.
+static void Compare(const char* path, const char* localModel, const char* url) {
     Init("", "", "male");
+    std::string err;
+    if (localModel && !InitLocal(url ? url : "http://127.0.0.1:11434/v1/chat/completions", localModel, "", err)) {
+        fprintf(stderr, "%s\n", err.c_str());
+        return;
+    }
+    auto translate = [&](const Request& q) { return localModel ? TranslateLocal(q) : TranslateGoogle(q); };
+    std::vector<unsigned long> times;
     FILE* f = fopen(path, "rb");
     if (!f) return;
     std::vector<std::vector<std::string>> rows;
@@ -175,23 +185,31 @@ static void Compare(const char* path) {
         if (rows[i][0] == "out") {
             Outgoing o = ParseOutgoing(rows[i][2]);
             Request req = Sample(true, o.kind.c_str(), o.body);
-            Result r = TranslateGoogle(req);
+            Result r = translate(req);
+            times.push_back(r.ms);
             rows[i].push_back(r.ok ? BuildOutgoing(o, Utf8ToCp1252(r.lines[0])) : "FALLO " + r.error);
             ++i;
             continue;
         }
         Request req;  // entrantes en lotes, como en el juego
         size_t start = i;
-        while (i < rows.size() && rows[i][0] == "in" && req.lines.size() < 10) req.lines.push_back(Cp1252ToUtf8(rows[i++][2]));
-        Result r = TranslateGoogle(req);
+        size_t batch = localModel ? 1 : 10;  // como en el juego
+        while (i < rows.size() && rows[i][0] == "in" && req.lines.size() < batch) req.lines.push_back(Cp1252ToUtf8(rows[i++][2]));
+        Result r = translate(req);
+        times.push_back(r.ms);
         for (size_t k = start; k < i; ++k) rows[k].push_back(r.ok ? Utf8ToCp1252(r.lines[k - start]) : "FALLO " + r.error);
     }
     for (auto& row : rows) printf("%s\t%s\t%s\t%s\t%s\n", row[0].c_str(), row[1].c_str(), row[2].c_str(), row[3].c_str(), row[4].c_str());
+    std::sort(times.begin(), times.end());
+    if (!times.empty())
+        fprintf(stderr, "%zu peticiones: mediana %lu ms, p90 %lu ms, max %lu ms\n", times.size(), times[times.size() / 2],
+                times[times.size() * 9 / 10], times.back());
 }
 
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);  // que un assert no se lleve la salida
-    if (argc > 2 && strcmp(argv[1], "--compare") == 0) return Compare(argv[2]), 0;
+    if (argc > 2 && strcmp(argv[1], "--compare") == 0)
+        return Compare(argv[2], argc > 3 ? argv[3] : nullptr, argc > 4 ? argv[4] : nullptr), 0;
     TestText();
     bool live = argc > 1 && strcmp(argv[1], "--live") == 0;
     if (live || (argc > 1 && strcmp(argv[1], "--google") == 0)) TestGoogle();
