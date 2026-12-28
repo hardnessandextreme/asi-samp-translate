@@ -7,7 +7,8 @@ REQUISITOS
 
 INSTALACION
 1. Copia samp-translate.asi y samp-translate.ini a la carpeta del juego
-   (la misma donde esta gta_sa.exe).
+   (la misma donde esta gta_sa.exe). La carpeta "local" solo hace falta
+   para la IA local (paso C).
 2. Elige el motor (paso A, B o C) y entra al juego. En el chat veras
    "[TR] Traductor activo con ..." indicando que motor usa.
 
@@ -43,9 +44,9 @@ C) IA LOCAL - GRATIS, SIN LIMITES, CORRE EN TU PC
           ollama create hy-mt2 -f Modelfile
       Descarga el modelo de traduccion Hy-MT2 (~1.1 GB) con la plantilla
       correcta.
-   3. En samp-translate.ini pon:
+   3. En el juego escribe /tr local, o dejalo fijo en samp-translate.ini:
           engine=local      (seccion [api])
-          model=hy-mt2      (seccion [local])
+          model=hy-mt2      (seccion [local]; ya viene asi)
           wait_ms=5000      (seccion [translate]; subelo si tu PC es lenta)
    4. Deja Ollama abierto mientras juegas (se abre solo con Windows).
    Si la IA local no responde, el mod usa Google hasta que vuelva.

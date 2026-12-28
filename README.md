@@ -8,15 +8,23 @@ Traductor en tiempo real para **SA-MP 0.3.DL-R1**, como plugin `.asi`. Está pen
 
 Todo ocurre dentro del chat normal de SA-MP: no hay ventanas externas ni teclas nuevas.
 
-*English: real-time Spanish/English chat translator for SA-MP 0.3.DL-R1 (ASI plugin). Incoming chat is shown in Spanish and your Spanish messages are sent in English. It uses Claude (paid, best quality) or Google Translate (free).*
+*English: real-time Spanish/English chat translator for SA-MP 0.3.DL-R1 (ASI plugin). Incoming chat is shown in Spanish and your Spanish messages are sent in English. It uses Claude (paid, best quality), a local AI model on your PC through any OpenAI-compatible server such as Ollama (free), or Google Translate (free).*
 
 ## Motores de traducción
 
 | Motor | Costo | Calidad |
 |---|---|---|
 | **Claude** (Haiku 5.5) | De pago, centavos por sesión (`/tr stats` muestra el gasto) | Entiende la jerga de rol y el contexto de la conversación |
-| **IA local** (en tu PC) | Gratis, sin límites | Parecida a Google con un modelo chico; mejor con modelos más grandes si tu PC aguanta |
-| **Google** (sin cuenta) | Gratis | Buena para mensajes del servidor; floja con la jerga |
+| **IA local** (en tu PC) | Gratis, sin límites, el texto no sale de tu PC | Con un modelo chico suena más natural que Google, pero a veces inventa detalles. Mejora con modelos más grandes si tu PC aguanta |
+| **Google** (sin cuenta) | Gratis | Literal y rígida, pero casi nunca inventa. La más rápida |
+
+Comparación con 311 líneas reales de una sesión de rol:
+
+| Original | Claude | Google | IA local (Hy-MT2 1.8B) |
+|---|---|---|---|
+| ¿Qué crees que haces? | What do you think you're doing? | What do you think you do? | What do you think you're doing? |
+| wassup with that shit | ¿qué onda con esa mierda? | que pasa con esa mierda | ¿qué pasa con esa mierda? |
+| /me saca un billete de 5 arrugado… | a crumpled $5 bill… | a crumpled 5 bill… | a wrinkled 5-paise note… |
 
 - El motor se elige con `engine=` en `samp-translate.ini` (`claude`, `local` o `google`), o en el juego con `/tr claude`, `/tr local` y `/tr google`.
 - Si Claude o la IA local fallan, o no están configurados, el mod pasa solo a Google.
@@ -47,7 +55,7 @@ El mod habla con cualquier programa de IA local que use la API de chat de OpenAI
 
 El modelo recibe solo texto limpio, igual que Google: el mod quita los colores, protege nombres, comandos y teclas, y expande la jerga. Por eso alcanza un modelo chico hecho solo para traducir.
 
-**Recomendado para empezar: [Hy-MT2 1.8B](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF)** de Tencent (Apache-2.0, ~1.1 GB). En una laptop con un i5 de 11.ª generación y sin tarjeta de video dedicada traduce una línea de chat en 1 a 2 segundos.
+**Recomendado para empezar: [Hy-MT2 1.8B](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF)** de Tencent (Apache-2.0, ~1.1 GB). En una laptop con un i5 de 11.ª generación, sin tarjeta de video dedicada, tarda 0.6 s por línea de chat (mediana; el 90 % baja de 1.5 s). Cada línea va en su propia petición y aparece apenas está lista.
 
 1. Instala [Ollama](https://ollama.com/download).
 2. Abre una terminal en la carpeta `local` del zip y ejecuta:
@@ -57,7 +65,7 @@ El modelo recibe solo texto limpio, igual que Google: el mod quita los colores, 
    ```
 
    Descarga el modelo y le pone la plantilla correcta. La que Ollama arma sola para este modelo está rota y le hace responder basura.
-3. En `samp-translate.ini`:
+3. En el juego escribe `/tr local`, o déjalo fijo en `samp-translate.ini`:
 
    ```ini
    [api]
@@ -70,8 +78,10 @@ El modelo recibe solo texto limpio, igual que Google: el mod quita los colores, 
    wait_ms=5000
    ```
 
-   `wait_ms` es cuánto se espera una traducción antes de mostrar el original en inglés. Súbelo si tu PC es lenta.
+   `model=hy-mt2` ya es el valor por defecto. `wait_ms` es cuánto se espera una traducción antes de mostrar el original en inglés; súbelo si tu PC es lenta.
 4. Ollama tiene que estar abierto mientras juegas (se abre solo con Windows).
+
+Si Ollama no está abierto o el modelo falla, el mod usa Google y vuelve a probar la IA local al minuto.
 
 **Otro programa u otro modelo:** cambia `url` y `model` en `[local]`. Por ejemplo, LM Studio usa `url=http://127.0.0.1:1234/v1/chat/completions`. Los modelos más grandes traducen mejor pero tardan más. Para pasar parámetros propios del programa, usa `extra=` con un JSON, por ejemplo `extra={"temperature":0.2}`.
 
@@ -101,7 +111,9 @@ build.bat live     :: además prueba traducciones reales con Google y Claude
 set GTA_SA_DIR=C:\ruta\al\juego & build.bat   :: además lo copia al juego
 ```
 
-El diseño completo está en [ARQUITECTURA.md](ARQUITECTURA.md): hooks en `samp.dll`, hilos, colas y la protección de nombres en Google.
+`build\selftest.exe --compare pares.tsv [modelo]` traduce un archivo de líneas reales con Google, o con la IA local si das un modelo, y muestra los tiempos.
+
+El diseño completo está en [ARQUITECTURA.md](ARQUITECTURA.md): hooks en `samp.dll`, hilos, colas y el preparado del texto para Google y la IA local.
 
 ## Aviso
 
