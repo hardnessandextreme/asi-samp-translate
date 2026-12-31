@@ -66,7 +66,7 @@ Los offsets de R1, R3-1, R5 y DL salen de sampapi (BlastHack, MIT); los de R3 y 
    - las vacías o de solo símbolos y números,
    - todo, si la traducción está apagada.
 2. El resto entra a la cola con `{seq, tipo, prefijo, colores, texto, deadline = ahora + 2.5 s}` y todavía no se muestra.
-3. El hilo entrante junta lo que llegue en unos 80 ms (máximo 15 líneas) y hace **una sola petición** por lote.
+3. Cuatro hilos entrantes: cada uno junta lo que llegue en unos 80 ms (máximo 8 líneas) y hace **una sola petición** por lote. Un lote de 15 tardaba unos 3 s, más que la espera; en una avalancha del servidor (50 mensajes de golpe) cuatro lotes chicos en paralelo llegan a tiempo.
 4. En cada frame se liberan las líneas **en orden estricto**. La primera sale cuando ya tiene traducción o cuando vence su deadline; en ese caso sale el original en inglés. **Nunca se pierde un mensaje.**
 5. Se llama al `AddEntry` original con el español. Si pasa de 143 caracteres, se parte en dos líneas por palabras.
 
@@ -162,7 +162,7 @@ Endpoint no oficial `translate.googleapis.com/translate_a/single?client=gtx`: si
 - Lo que el prompt hace en Claude, aquí lo hace el código (`TranslateGoogle` en `src/engine.cpp`):
   - Los `{RRGGBB}` y los trozos sin letras no se envían.
   - Nombres de 2-4 palabras con mayúscula (jugadores, autos, lugares), `/comandos` y teclas sueltas van como `ZQ1`, `ZQ2`... y se reponen después.
-  - El apodo antes del ID del jugador (`known (106):`, `terro (104) (GLOBAL):`) también, aunque sea una palabra común; Claude lo respeta por una regla del prompt.
+  - El apodo antes del ID del jugador (`known (106):`, `terro (104) (GLOBAL):`) también, aunque sea una palabra común; Claude lo respeta por una regla del prompt, y si igual lo traduce (`Betrayal. (96)` → `Traición. (96)`) se vuelve a poner el original. Si la respuesta ya no trae el apodo (el modelo se negó a traducir), sale la línea original.
   - Jerga inglesa (`im`, `aight`, `brb`, `holmes`...) y portuguesa (`vc`, `tbm`, `blz`, `kkkk`...) se expande antes de traducir; "hermano" vocativo sale como "bro" en inglés.
   - `/me` se traduce con sujeto en tu idioma ("Él", "Ele", "He") y después se le quita.
   - Arreglos fijos de Google según el idioma de destino ("discordia" → "Discord", "piel" → "skin"...).

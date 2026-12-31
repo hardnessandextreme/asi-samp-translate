@@ -25,6 +25,8 @@ bool HasLetters(const std::string& s);           // false: linea vacia o solo si
 std::vector<std::string> SplitChat(const std::string& s, size_t max);
 // Texto de un dialogo de SA-MP: f cambia cada trozo con letras (lineas \n y columnas \t); el resto queda igual.
 std::string MapCells(const std::string& s, const std::function<std::string(const std::string&)>& f);
+// El "apodo (ID):" del original queda tal cual en la traduccion. Si el modelo lo perdio (p. ej. se nego), el original.
+std::string KeepNick(const std::string& original, const std::string& translated);
 
 // Lo que escribe el jugador. kind vacio = no se traduce (comando que no es de rol, o sin texto).
 // "/w 12 hola" -> cmd="w", head="12", body="hola", kind="ic".  "hola" -> cmd="", body="hola", kind="ic".

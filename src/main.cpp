@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.2 (" __DATE__ " " __TIME__ ")";
+constexpr char kVersion[] = "1.2.1 (" __DATE__ " " __TIME__ ")";
 
 // En 0.3.DL el chat sin "/" NO pasa por CInput::Send: ProcessInput llama al proc por defecto, que llama a
 // CLocalPlayer::Chat. Por eso se enganchan los dos; si una version pasa de Send a Chat, g_sendingOwn evita
@@ -42,6 +42,8 @@ constexpr DWORD kSendSpacingMs = 1000;   // pausa entre trozos de un mensaje lar
 constexpr size_t kChatMax = 143;         // ChatEntry::m_szText[144]
 constexpr size_t kSendMax = 128;         // largo maximo de la caja de chat
 constexpr size_t kBatchMax = 15;
+constexpr size_t kInBatchMax = 8;  // chat: 15 lineas tardan ~3 s, mas que la espera; en avalancha mejor mas hilos
+constexpr int kInWorkers = 4;
 constexpr size_t kContextLines = 8;
 constexpr size_t kEchoMax = 20;
 constexpr size_t kCacheMax = 5000;
@@ -297,7 +299,8 @@ tr::Result TranslateAny(const tr::Request& req, const char* what) {
             if (!r.ok) ++g_localFailures;
         }
         if (r.ok) return r;
-        if (!(engine == kClaude && !g_apiDisabled.empty()) && !g_cooling[engine]) {  // fallo pasajero: no esperarlo cada vez
+        // fallo pasajero: no esperarlo cada vez. HTTP 200 con formato malo es error del modelo en esa linea, no caida.
+        if (!(engine == kClaude && !g_apiDisabled.empty()) && r.status != 200 && !g_cooling[engine]) {
             g_cooling[engine] = true;
             g_coolUntil[engine] = GetTickCount() + kCooldownMs;
             Log("%s fallo: lo salto durante %lu s.", kEngineName[engine], kCooldownMs / 1000);
@@ -325,7 +328,7 @@ void IncomingWorker() {
         {
             std::lock_guard<std::mutex> lock(g_mx);
             // IA: [local] batch (en CPU, de a una linea: un lote de 15 tarda demasiado y se pierde entero).
-            size_t batchMax = g_engine == kLocal && g_haveLocal && !g_cooling[kLocal] ? g_localBatch : kBatchMax;
+            size_t batchMax = g_engine == kLocal && g_haveLocal && !g_cooling[kLocal] ? g_localBatch : kInBatchMax;
             req.from = g_serverLang;
             req.to = g_myLang;
             while (!g_inJobs.empty() && seqs.size() < batchMax) {
@@ -347,7 +350,7 @@ void IncomingWorker() {
         for (size_t i = 0; i < seqs.size(); ++i) {
             std::string out = originals[i];
             if (r.ok) {
-                out = FixColors(originals[i], tr::Utf8ToCp1252(r.lines[i]));
+                out = tr::KeepNick(originals[i], FixColors(originals[i], tr::Utf8ToCp1252(r.lines[i])));
                 if (g_cache.size() > kCacheMax) g_cache.clear();
                 g_cache[originals[i]] = out;
                 Log("  %s: %s", req.from.c_str(), originals[i].c_str());
@@ -957,8 +960,7 @@ DWORD WINAPI InitThread(LPVOID) {
     }
 
     // Dos hilos entrantes: una traduccion lenta no deja a la siguiente pasarse de wait_ms. Pump muestra en orden igual.
-    std::thread(IncomingWorker).detach();
-    std::thread(IncomingWorker).detach();
+    for (int i = 0; i < kInWorkers; ++i) std::thread(IncomingWorker).detach();
     std::thread(OutgoingWorker).detach();
     std::thread(DialogWorker).detach();
     Log("OK: traductor activo.");

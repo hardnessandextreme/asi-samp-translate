@@ -55,6 +55,12 @@ static void TestText() {
     std::string longWord(300, 'a');
     for (auto& p : SplitChat(longWord, 143)) assert(p.size() <= 143);
     // dialogo: cada linea y cada columna por separado; lo que no tiene letras no se toca
+    assert(KeepNick("{F0F0F0}Betrayal. (96): {FFFFFF}I guess", "{F0F0F0}Traicion. (96): {FFFFFF}supongo") ==
+           "{F0F0F0}Betrayal. (96): {FFFFFF}supongo");
+    assert(KeepNick("{F0F0F0}known (106) (GLOBAL): hi", "{F0F0F0}conocido (106) (MUNDIAL): hola") ==
+           "{F0F0F0}known (106) (GLOBAL): hola");
+    assert(KeepNick("{F0F0F0}x (7): {FFFFFF}bad", "{F0F0F0}[Mensaje no traducido]") == "{F0F0F0}x (7): {FFFFFF}bad");
+    assert(KeepNick("Welcome to the server", "Bienvenido al servidor") == "Bienvenido al servidor");
     assert(MapCells("{FFFFFF}Buy\t$500\nSell car\n\n123", [](const std::string& c) { return "<" + c + ">"; }) ==
            "<{FFFFFF}Buy>\t$500\n<Sell car>\n\n123");
     puts("texto: OK");
@@ -204,7 +210,9 @@ static void TestLive() {
                 "* Mike Ross pulls out a pack of cigarettes and lights one up.",
                 "[MOTD]: {F2EADE}Always check #changelogs on discord to keep up with the new updates.",
                 "{FF6347}You don't have enough money to buy this.",
-                "{F0F0F0}known (106) (GLOBAL): {FFFFFF}/poker 1m all in"};
+                "{F0F0F0}known (106) (GLOBAL): {FFFFFF}/poker 1m all in",
+                "{F0F0F0}Xx_Mr.OMAR_xX (103): {FFFFFF}guys btw there is free limited time valkyire in roblox if anyone",
+                "{FFFFFF}cares to grab it  "};  // mensaje largo partido en 2: no juntarlas
     Show("entrante", in);
     Show("entrante otra vez (cache del prompt)", in);
 

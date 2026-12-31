@@ -126,6 +126,26 @@ std::string MapCells(const std::string& s, const std::function<std::string(const
     return out;
 }
 
+// "known (106)" o "terro (104) (GLOBAL)" desde i, antes de ':': donde termina, o 0 si no hay apodo con ID.
+static size_t NickEnd(const std::string& s, size_t i) {
+    size_t nick = i, id = 0;
+    while (nick < s.size() && s[nick] != ' ') ++nick;
+    if (nick > i && s.compare(nick, 2, " (") == 0)
+        for (id = nick + 2; id < s.size() && isdigit((unsigned char)s[id]);) ++id;
+    if (!(id > nick + 2 && id + 1 < s.size() && s[id] == ')' && (s[id + 1] == ':' || s.compare(id + 1, 2, " (") == 0)))
+        return 0;
+    size_t end = id + 1, tag = s[end] == ':' ? std::string::npos : s.find(')', end);  // y el canal: "(GLOBAL)"
+    if (tag != std::string::npos && tag + 1 < s.size() && s[tag + 1] == ':') end = tag + 1;
+    return end;
+}
+
+std::string KeepNick(const std::string& original, const std::string& translated) {
+    size_t a = NickEnd(original, IsColorAt(original, 0) ? 8 : 0);
+    if (!a) return translated;
+    size_t b = NickEnd(translated, IsColorAt(translated, 0) ? 8 : 0);
+    return b ? original.substr(0, a) + translated.substr(b) : original;
+}
+
 namespace {
 struct RpCommand {
     const char* name;
@@ -197,7 +217,7 @@ You receive a JSON object with:
 - "context": recent chat lines. Use them only to understand pronouns, slang, references and who is talking. Never translate or output them.
 - "lines": the lines to translate.
 
-Return {"t": [...]} with exactly one translation per input line, in the same order.
+Return {"t": [...]} with exactly one translation per input line, in the same order. The server wraps long messages over two lines: translate each line on its own and never join two lines into one.
 
 General rules:
 - Translate meaning and tone, not word by word. Slang stays slang, insults stay insults, jokes stay jokes, formal stays formal. Never censor, soften, add, explain or comment.
@@ -603,13 +623,7 @@ std::string Protect(const std::string& s, std::vector<std::string>& terms, bool 
             continue;
         }
         // "known (106):" o "terro (104) (GLOBAL):": apodo antes del ID del jugador, aunque sea una palabra comun.
-        size_t nick = i, id = 0;
-        while (boundary && nick < s.size() && s[nick] != ' ') ++nick;
-        if (nick > i && s.compare(nick, 2, " (") == 0)
-            for (id = nick + 2; id < s.size() && isdigit((unsigned char)s[id]);) ++id;
-        if (id > nick + 2 && id + 1 < s.size() && s[id] == ')' && (s[id + 1] == ':' || s.compare(id + 1, 2, " (") == 0)) {
-            size_t end = id + 1, tag = s[end] == ':' ? std::string::npos : s.find(')', end);  // y el canal: "(GLOBAL)"
-            if (tag != std::string::npos && tag + 1 < s.size() && s[tag + 1] == ':') end = tag + 1;
+        if (size_t end = boundary ? NickEnd(s, i) : 0) {
             terms.push_back(s.substr(i, end - i));
             out += "ZQ" + std::to_string(terms.size());
             i = end;
