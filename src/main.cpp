@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "2.0 (" __DATE__ " " __TIME__ ")";
+constexpr char kVersion[] = "1.2 (" __DATE__ " " __TIME__ ")";
 
 // En 0.3.DL el chat sin "/" NO pasa por CInput::Send: ProcessInput llama al proc por defecto, que llama a
 // CLocalPlayer::Chat. Por eso se enganchan los dos; si una version pasa de Send a Chat, g_sendingOwn evita
