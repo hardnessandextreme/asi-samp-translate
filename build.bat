@@ -15,12 +15,12 @@ call "!VS!\VC\Auxiliary\Build\vcvarsall.bat" x86 >nul 2>&1 || exit /b 1
 
 if not exist build mkdir build
 set "CFLAGS=/nologo /O2 /MT /utf-8 /W3 /EHsc /std:c++17 /Ithird_party\minhook\include /Fobuild\"
-set "LIBS=winhttp.lib advapi32.lib"
+set "LIBS=winhttp.lib advapi32.lib shell32.lib"
 
-cl %CFLAGS% tests\selftest.cpp src\engine.cpp %LIBS% /link /OUT:build\selftest.exe >build\selftest-build.txt || (type build\selftest-build.txt & exit /b 1)
+cl %CFLAGS% tests\selftest.cpp src\engine.cpp src\chatlog.cpp %LIBS% /link /OUT:build\selftest.exe >build\selftest-build.txt || (type build\selftest-build.txt & exit /b 1)
 if /i "%1"=="live" (build\selftest.exe --live || exit /b 1) else (build\selftest.exe || exit /b 1)
 
-cl %CFLAGS% /LD src\main.cpp src\engine.cpp ^
+cl %CFLAGS% /LD src\main.cpp src\engine.cpp src\chatlog.cpp ^
    third_party\minhook\src\hook.c third_party\minhook\src\buffer.c ^
    third_party\minhook\src\trampoline.c third_party\minhook\src\hde\hde32.c ^
    %LIBS% /link /OUT:build\samp-translate.asi >build\asi-build.txt || (type build\asi-build.txt & exit /b 1)

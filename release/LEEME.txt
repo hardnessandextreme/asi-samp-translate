@@ -1,23 +1,31 @@
-samp-translate - traductor de chat espanol/ingles para SA-MP 0.3.DL-R1
+samp-translate - traductor de chat en vivo para SA-MP (espanol, ingles, portugues)
 https://github.com/hardnessandextreme/asi-samp-translate
 
 REQUISITOS
-- GTA San Andreas con SA-MP 0.3.DL-R1 (otra version: el mod no hace nada).
+- GTA San Andreas con SA-MP 0.3.7-R1, R3, R3-1, R4, R5 o 0.3.DL-R1.
+  (0.3.7-R2 u otra version: el mod no hace nada y lo anota en samp-translate.log.)
 - Un cargador de ASI (Silent's ASI Loader, modloader...).
 
 INSTALACION
 1. Copia samp-translate.asi y samp-translate.ini a la carpeta del juego
    (la misma donde esta gta_sa.exe). La carpeta "local" solo hace falta
-   para la IA local (paso C).
-2. Elige el motor (paso A, B o C) y entra al juego. En el chat veras
-   "[TR] Traductor activo con ..." indicando que motor usa.
+   para la IA en tu PC (paso C).
+2. En samp-translate.ini, seccion [translate], pon tus idiomas (es, en, pt):
+       my_lang=es        tu idioma
+       server_lang=en    el del servidor (en un server brasileno: pt)
+3. Elige el motor (paso A, B, C o D) y entra al juego. En el chat veras
+   "[TR] samp-translate activo - SA-MP ... - motor - idiomas".
+
+   Respaldo automatico: Claude -> IA -> Google. Si Claude se queda sin
+   saldo, sigue la IA gratis (si respondia al abrir el juego) y si no,
+   Google.
 
 A) GOOGLE - GRATIS, SIN CUENTA
-   No tienes que configurar nada: sin API key el mod usa Google solo.
-   Si tienes key pero quieres Google siempre, en samp-translate.ini pon:
+   No tienes que configurar nada: sin key ni IA el mod usa Google.
+   Para usar siempre Google, en samp-translate.ini pon:
        engine=google
 
-B) CLAUDE - MEJOR CALIDAD, DE PAGO (centavos por sesion)
+B) CLAUDE - LA MEJOR CALIDAD, DE PAGO (centavos por sesion)
    1. Crea una API key en la Claude Console: https://platform.claude.com
       (seccion API Keys). La API se paga aparte de la suscripcion de
       claude.ai: necesitas creditos en la Console.
@@ -32,40 +40,67 @@ B) CLAUDE - MEJOR CALIDAD, DE PAGO (centavos por sesion)
       - O en PowerShell (pega tu key en lugar de sk-ant-...):
             [Environment]::SetEnvironmentVariable("SAMP_TRANSLATE_KEY", "sk-ant-...", "User")
    3. Cierra y vuelve a abrir el juego (y el launcher de SA-MP).
-   En samp-translate.ini deja engine=claude (viene asi). Si Claude se
-   queda sin saldo o falla, el mod pasa a Google solo y te avisa.
+   En samp-translate.ini deja engine=claude (viene asi).
 
    La key NO va en el .ini ni en ningun archivo del juego: asi los
    anticheat que revisan la carpeta no la ven. No la compartas con nadie.
 
-C) IA LOCAL - GRATIS, SIN LIMITES, CORRE EN TU PC
+C) IA EN TU PC - GRATIS, SIN LIMITES, EL TEXTO NO SALE DE TU PC
    1. Instala Ollama: https://ollama.com/download
-   2. Abre una terminal (cmd) en la carpeta "local" de este zip y ejecuta:
-          ollama create hy-mt2 -f Modelfile
-      Descarga el modelo de traduccion Hy-MT2 (~1.1 GB) con la plantilla
-      correcta.
-   3. En el juego escribe /tr local, o dejalo fijo en samp-translate.ini:
-          engine=local      (seccion [api])
-          model=hy-mt2      (seccion [local]; ya viene asi)
-          wait_ms=5000      (seccion [translate]; subelo si tu PC es lenta)
+   2. Elige el modelo segun tu PC:
+      - Sin tarjeta de video dedicada (laptop, graficos Intel):
+        abre una terminal (cmd) en la carpeta "local" de este zip y ejecuta
+            ollama create hy-mt2 -f Modelfile
+        En samp-translate.ini: model=hy-mt2 y mode=simple (vienen asi).
+      - Con tarjeta de video (GPU), traduce casi como Claude:
+            GPU de 4-6 GB:   ollama pull qwen3.5:4b
+            GPU de 8 GB:     ollama pull qwen3.5:9b
+            GPU de 12-16 GB: ollama pull gemma4:12b
+            GPU de 24 GB:    ollama pull qwen3.5:27b
+        En samp-translate.ini, seccion [local]: model=<el que bajaste>
+        y mode=full.
+   3. En samp-translate.ini pon engine=ia (o en el juego: /tr ia).
+      Si tu PC es lenta sube wait_ms=5000 en [translate].
    4. Deja Ollama abierto mientras juegas (se abre solo con Windows).
-   Si la IA local no responde, el mod usa Google hasta que vuelva.
    Sirve cualquier programa con la API de OpenAI (LM Studio, llama.cpp,
-   KoboldCpp, Jan...) y cualquier modelo: cambia url y model en [local].
+   KoboldCpp, Jan...): cambia url y model en [local].
+
+D) IA GRATIS EN LA NUBE - PARA PCs SIN GPU, CALIDAD CASI COMO CLAUDE
+   1. Crea una key gratis en Google AI Studio (https://aistudio.google.com)
+      o en GroqCloud (https://console.groq.com).
+   2. Guardala en la variable de usuario SAMP_TRANSLATE_AI_KEY (igual que
+      en B, con ese nombre).
+   3. En samp-translate.ini, seccion [local]:
+      Gemini: url=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+      Groq:   url=https://api.groq.com/openai/v1/chat/completions
+      model=<nombre exacto del modelo, copialo de la pagina del servicio>
+      mode=full
+      batch=15
+   4. engine=ia, o deja engine=claude: la IA entra sola cuando Claude
+      no tenga saldo.
+   El cupo gratis es diario; si se acaba, el mod usa Google.
 
 COMANDOS EN EL JUEGO (no llegan al servidor)
-   /tr                 enciende o apaga el traductor
-   /tr in, /tr out     solo lo que llega, o solo lo que envias
-   /tr claude          cambia a Claude
-   /tr local           cambia a la IA local
-   /tr google          cambia a Google
-   /tr stats           peticiones y gasto de la sesion
-   \texto              envia el texto tal cual, sin traducir
+   /tr                    enciende o apaga el traductor
+   /tr in, /tr out        solo lo que llega, o solo lo que envias
+   /tr dialogos           traduce o no los dialogos del servidor
+   /tr claude, ia, google cambia de motor
+   /tr en, /tr pt, /tr es cambia el idioma del servidor
+   /tr stats              version, motor, idiomas y gasto
+   /tr ayuda              lista de comandos
+   \texto                 envia el texto tal cual, sin traducir
 
 NOTAS
+- Los dialogos del servidor (menus, reglas, registro) tambien se traducen.
+  Al elegir una fila el servidor recibe el texto original: los menus
+  funcionan igual. Para apagarlos siempre: dialogs=0 en [translate].
 - Si una traduccion de lo que envias falla, el mensaje NO se envia:
-  nunca sale espanol sin traducir por accidente.
-- El texto del chat se envia a Anthropic (Claude) o a Google para traducirlo.
-  Con la IA local no sale de tu PC.
+  nunca sale tu idioma sin traducir por accidente.
+- El texto del chat se envia al motor activo (Anthropic, Google o el
+  servicio de IA en la nube). Con la IA en tu PC no sale de tu PC.
+- Todo el chat queda guardado, una carpeta por servidor y un archivo
+  por sesion (lo traducido con el original debajo), en
+  Documentos\GTA San Andreas User Files\SAMP\chatlogs
+  Para apagarlo: save=0 en [chatlog] del .ini.
 - Problemas: mira samp-translate.log en la carpeta del juego.
 - Usalo bajo tu responsabilidad: algunos servidores prohiben ciertos mods.

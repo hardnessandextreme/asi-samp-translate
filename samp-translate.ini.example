@@ -1,26 +1,47 @@
 ; samp-translate: configuracion. Va en la carpeta del juego, junto a gta_sa.exe y samp-translate.asi.
-; La API key de Claude NO va aqui: va en la variable de entorno de usuario SAMP_TRANSLATE_KEY (ver LEEME.txt).
+; Las keys (Claude o IA en la nube) NO van aqui: van en variables de entorno de usuario (ver LEEME.txt).
 
 [api]
-; claude = usa Claude si encuentra la key.
-; local  = usa la IA de tu PC (seccion [local]).
+; claude = usa Claude si encuentra la key (SAMP_TRANSLATE_KEY).
+; ia     = usa la IA de la seccion [local]: en tu PC o un servicio en la nube compatible.
 ; google = usa siempre Google (gratis, no necesita key ni cuenta).
-; Con claude o local, si fallan o no estan, el mod pasa a Google solo.
+; Respaldo automatico: claude -> ia (si esta configurada) -> google. Sin saldo en Claude, sigues gratis.
 engine=claude
 model=claude-haiku-5-5
 
 [local]
-; Cualquier programa de IA local con la API de OpenAI: Ollama, LM Studio, llama.cpp, KoboldCpp, Jan...
-; url: Ollama = http://127.0.0.1:11434/v1/chat/completions, LM Studio = http://127.0.0.1:1234/v1/chat/completions
+; Cualquier programa o servicio con la API de chat de OpenAI.
+;   Ollama:    url=http://127.0.0.1:11434/v1/chat/completions
+;   LM Studio: url=http://127.0.0.1:1234/v1/chat/completions
+;   Gemini:    url=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions  (key gratis en AI Studio)
+;   Groq:      url=https://api.groq.com/openai/v1/chat/completions                          (key gratis en console.groq.com)
+; La key de la nube va en la variable de usuario SAMP_TRANSLATE_AI_KEY.
 url=http://127.0.0.1:11434/v1/chat/completions
-; model: el nombre del modelo en ese programa (ver LEEME.txt).
+; model: el nombre del modelo en ese programa o servicio (ver LEEME.txt).
 model=hy-mt2
-; extra: opcional, JSON que se agrega a cada peticion. Ej: {"temperature":0.2}
+; mode: simple = modelos chicos hechos solo para traducir (hy-mt2). El mod prepara el texto y les pasa una linea.
+;       full   = modelos generales medianos o grandes (qwen3.5, gemma4, la nube): reciben el mismo prompt de rol
+;                que Claude (contexto, /me, /do, colores, nombres) y traducen como Claude.
+mode=simple
+; batch: lineas por peticion. simple: 1. full en tu PC: 5. Nube: 15 (gasta menos cupo diario).
+; batch=5
+; extra: opcional, JSON que se agrega a cada peticion. Ej: {"temperature":0.2}. Con null se quita un campo.
 extra=
 
 [translate]
+; tu idioma y el del servidor: es | en | pt. En el juego: /tr en, /tr pt, /tr es cambia el del servidor.
+my_lang=es
+server_lang=en
 ; genero de tu personaje, para /me y concordancias: male | female
 gender=male
 ; milisegundos que se espera una traduccion de lo que llega antes de mostrar el original.
-; Sube a 5000-8000 si tu IA local es lenta.
+; Sube a 5000-8000 si tu IA es lenta.
 wait_ms=3000
+; 1 = traduce tambien los dialogos del servidor (titulo, texto, filas, botones). En el juego: /tr dialogos
+dialogs=1
+
+[chatlog]
+; 1 = guarda todo el chat, un archivo por sesion en una carpeta por servidor (nunca se borra):
+;     Documentos\GTA San Andreas User Files\SAMP\chatlogs\<servidor>\<fecha hora>.txt
+; Lo traducido va con el original debajo. 0 = no guardar.
+save=1

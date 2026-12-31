@@ -1,13 +1,13 @@
 # SAMP Translate: arquitectura
 
-Traductor en tiempo real dentro de SA-MP. Lo que llega por chat se ve en español. Lo que escribes en español sale en inglés.
+Traductor en tiempo real dentro de SA-MP. Lo que llega por chat se ve en tu idioma. Lo que escribes en tu idioma sale en el del servidor. Idiomas: español, inglés y portugués de Brasil (`[translate] my_lang` y `server_lang`, o `/tr en | pt | es`).
 
 ## 1. Entorno de referencia
 
 | Cosa | Valor |
 |---|---|
 | Juego | GTA San Andreas 1.0 US (`gta_sa.exe`, 32 bits) |
-| SA-MP | **0.3.DL-R1** (entry point `0xFDB60`, string `0.3.DL-R1` en `samp.dll`) |
+| SA-MP | **0.3.7-R1, R3, R3-1, R4, R5 y 0.3.DL-R1**, reconocidas por el entry point de `samp.dll` (tabla en `src/samp_versions.h`) |
 | Cargador ASI | Silent's ASI Loader (`vorbisFile.dll` + `vorbisHooked.dll`), además modloader y CLEO 5 |
 | Otros mods que conviven | `cef.asi`, `coop.asi`, `CrashInfo.SA.asi`, `III.VC.SA.WindowedMode.asi` |
 | Modo de video | Pantalla completa (`mode=3`), así que una ventana externa encima no se vería |
@@ -23,7 +23,7 @@ Un solo archivo `samp-translate.asi` y su `samp-translate.ini` en la carpeta del
 ```
                      gta_sa.exe (proceso 32 bits)
 ┌──────────────────────────────────────────────────────────────────┐
-│ samp.dll 0.3.DL-R1                                               │
+│ samp.dll (0.3.7-R1…R5 o 0.3.DL-R1)                               │
 │   CChat::AddEntry ──hook──► cola ENTRANTE (ordenada) ──┐         │
 │   CInput::Send    ──hook──► cola SALIENTE (prioridad) ─┤         │
 │                                                        ▼         │
@@ -43,7 +43,7 @@ Regla de oro: **el hilo del juego nunca espera a la red.** La red vive en hilos 
 1. `DllMain`: solo guarda el handle del módulo. Nada pesado aquí, porque corre bajo el loader lock.
 2. Instala un hook por frame en `gta_sa.exe` 1.0 US (`CTimer::Update`, `0x561B10`, a verificar en la fase 1). Corre en el hilo principal en cada frame.
 3. En cada frame, mientras no exista `samp.dll`, no hace nada. Así, en un jugador o con SA-COOP, el mod no toca nada.
-4. Cuando aparece `samp.dll`, revisa la versión por el entry point. Si no es DL-R1, se apaga sin tocar nada. Si lo es, espera a que exista el objeto de chat (puntero no nulo), lee el `.ini`, instala los hooks y arranca los hilos.
+4. Cuando aparece `samp.dll`, busca la versión por el entry point en `kSampVersions`. Si no está, se apaga sin tocar nada. Si está, revisa los primeros bytes de cada función y que `CInput::Send+14` lea `CNetGame*` de donde dice la tabla, espera a que exista el objeto de chat, instala los hooks y arranca los hilos.
 5. Si algo no cuadra (falta la key, otra versión, el prólogo de una función distinto al esperado), se desactiva, avisa con una línea en el chat y el juego sigue normal.
 
 ### 3.2 Hooks en samp.dll (MinHook)
@@ -51,9 +51,13 @@ Regla de oro: **el hilo del juego nunca espera a la red.** La red vive en hilos 
 | Función | Por qué ahí |
 |---|---|
 | `CChat::AddEntry(type, text, prefix, textColor, prefixColor)` | Por aquí pasa todo lo que se ve en el chat: servidor, jugadores, `/me`, errores. |
-| `CInput::Send(const char*)` | Por aquí sale todo lo que escribes en la caja: texto y comandos. |
+| `CInput::Send(const char*)` | Comandos (y en algunas versiones también el chat). |
+| `CLocalPlayer::Chat(const char*)` | Chat normal: en 0.3.DL no pasa por `Send`. |
+| `CNetGame::UpdateNetwork()` | Hook por frame en el hilo del juego. `CNetGame::Process` lo llama al empezar cada frame; se usa este y no `Process` porque en R1 y R2 `Process` está en código ofuscado (secciones `.poop`). |
 
-Los offsets de 0.3.DL-R1 salen de sampapi (BlastHack, MIT) y se **verifican desensamblando tu `samp.dll`** antes de activar nada. Además, en tiempo de ejecución se comparan los primeros bytes de cada función. Si no coinciden, no se instala el hook.
+El jugador local se obtiene llamando a `CNetGame::GetPlayerPool` y `CPlayerPool::GetLocalPlayer` del propio `samp.dll`, porque la estructura cambia entre versiones.
+
+Los offsets de R1, R3-1, R5 y DL salen de sampapi (BlastHack, MIT); los de R3 y R4 se ubicaron por firma (bytes de la función con direcciones enmascaradas) desde esas. Todo se verificó contra los `samp.dll` del pack de clientes de open.mp (`selftest.exe --samp`). R2 queda fuera: su `UpdateNetwork` también está ofuscado. En tiempo de ejecución se comparan los primeros bytes de cada función; si no coinciden, no se instala nada.
 
 ### 3.3 Entrante (EN→ES)
 
@@ -96,14 +100,27 @@ Estilo que se le pide al modelo según el comando:
 - `/b` y `/o` (OOC): inglés casual de chat.
 - Texto IC: inglés natural de rol, en el mismo registro que tu español.
 
-### 3.5 Comandos locales `/tr` (nunca llegan al servidor)
+### 3.5 Diálogos
+
+Hooks en `CDialog::Show` y `CDialog::Close` (offsets por versión en `src/samp_versions.h`, ubicados por firma desde R1).
+
+1. Un `Show` del servidor (`serverside=1`) se retiene. Los de otros mods y la ayuda F1 (`serverside=0`) pasan tal cual; `id < 0` (ocultar) cancela el retenido.
+2. Título, botones y cada línea (`\n`) y columna (`\t`) del texto son trozos. Los que están en caché salen al instante; el resto va al hilo de diálogos, de a 15 trozos por petición y en paralelo, con `kind: "dialog"` en el prompt.
+3. En cada frame: si ya está la traducción, se llama al `Show` original con ella. Si vence `wait_ms`, sale como llegó; cuando llega la traducción se vuelve a llamar a `Show` si el diálogo sigue abierto con el mismo id (`CDialog+0x28` abierto, `+0x30` id), salvo en los estilos input y password: borraría lo escrito.
+4. Listas: SA-MP responde con el texto de la fila elegida (`inputtext`). Antes de mostrar la traducción se guardan las filas originales (`CDXUTListBox::GetItem`); en `Close` la fila elegida vuelve al original, así el servidor recibe lo mismo que sin traductor.
+5. Límites: el título y los botones se cortan a 64 bytes; si el texto traducido pasa de 4095 (tope del servidor), sale el original.
+
+### 3.6 Comandos locales `/tr` (nunca llegan al servidor)
 
 | Comando | Acción |
 |---|---|
 | `/tr` | Enciende o apaga todo |
 | `/tr in` / `/tr out` | Enciende o apaga solo el entrante o solo el saliente |
-| `/tr claude` / `/tr google` | Cambia de motor (Google es gratis) |
-| `/tr stats` | Peticiones, tokens y costo estimado de la sesión |
+| `/tr dialogos` | Enciende o apaga la traducción de diálogos (`[translate] dialogs`) |
+| `/tr claude` / `/tr ia` / `/tr google` | Cambia de motor |
+| `/tr en` / `/tr pt` / `/tr es` | Cambia el idioma del servidor (borra la caché y el contexto del par anterior) |
+| `/tr stats` | Versión, motor, idiomas, peticiones y costo estimado de la sesión |
+| `/tr ayuda` | Lista de comandos |
 
 ## 4. Motor de traducción: Claude API
 
@@ -139,23 +156,28 @@ La petición es `POST https://api.anthropic.com/v1/messages` con **WinHTTP** (vi
 
 Endpoint no oficial `translate.googleapis.com/translate_a/single?client=gtx`: sin key ni costo, puede dejar de funcionar.
 
-- Se usa si no hay key, si Claude se apaga (key inválida o sin saldo) o durante 60 s tras un fallo pasajero de Claude.
-- `/tr google` y `/tr claude` cambian de motor a mano; `[api] engine=google` en el ini lo deja fijo.
+- Es el último eslabón de la cadena **Claude → IA → Google**: entra si no hay key ni IA, si Claude se apaga (key inválida o sin saldo) o durante 60 s tras un fallo pasajero de los otros.
+- `/tr google`, `/tr ia` y `/tr claude` cambian de motor a mano; `[api] engine=` en el ini lo deja fijo.
+- Entrante: `sl=auto` (un servidor portugués también tiene líneas en inglés). Saliente: `sl` = tu idioma.
 - Lo que el prompt hace en Claude, aquí lo hace el código (`TranslateGoogle` en `src/engine.cpp`):
   - Los `{RRGGBB}` y los trozos sin letras no se envían.
   - Nombres de 2-4 palabras con mayúscula (jugadores, autos, lugares), `/comandos` y teclas sueltas van como `ZQ1`, `ZQ2`... y se reponen después.
-  - Jerga inglesa (`im`, `aight`, `brb`, `holmes`...) se expande antes de traducir; "hermano" vocativo sale como "bro".
-  - `/me` se traduce con sujeto ("Él ...") y después se le quita.
+  - El apodo antes del ID del jugador (`known (106):`, `terro (104) (GLOBAL):`) también, aunque sea una palabra común; Claude lo respeta por una regla del prompt.
+  - Jerga inglesa (`im`, `aight`, `brb`, `holmes`...) y portuguesa (`vc`, `tbm`, `blz`, `kkkk`...) se expande antes de traducir; "hermano" vocativo sale como "bro" en inglés.
+  - `/me` se traduce con sujeto en tu idioma ("Él", "Ele", "He") y después se le quita.
+  - Arreglos fijos de Google según el idioma de destino ("discordia" → "Discord", "piel" → "skin"...).
   - Se conservan `** `, `> `, `(( `, ` ))` y la mayúscula o minúscula inicial del original.
 - `selftest.exe --compare pares.tsv` traduce con Google las líneas de una sesión real para compararlas con Claude.
 
-### IA local (cualquier servidor compatible con OpenAI)
+### IA (local o en la nube, cualquier servidor compatible con OpenAI)
 
-- `[local] url` + `model` (+ `extra` JSON opcional). `POST` a `/v1/chat/completions`, sin streaming.
-- Usa el mismo preparado que Google (`TranslatePlain` en `src/engine.cpp`): el modelo solo recibe texto plano con el prompt "Default Translation" de Hy-MT2, así sirven modelos chicos especializados en traducción.
+- `[local] url` + `model` (+ `extra` JSON opcional, donde `null` quita un campo). `POST` a `/v1/chat/completions`, sin streaming. Con la variable de usuario `SAMP_TRANSLATE_AI_KEY` agrega `Authorization: Bearer` (Gemini, Groq…).
+- `mode=simple`: mismo preparado que Google (`TranslatePlain` en `src/engine.cpp`); el modelo solo recibe texto plano con el prompt "Default Translation" de Hy-MT2, así sirven modelos chicos especializados en traducción. Una línea por petición.
+- `mode=full`: el mismo `system` de Claude y el mismo JSON de entrada (idiomas, tipo de mensaje, género, contexto), con `response_format` JSON schema y `reasoning_effort: "none"` para que los modelos que piensan no se pasen de la espera. Si el servicio responde 400 nombrando uno de esos dos campos, se quita y se recuerda. `[local] batch` líneas por petición (5 por defecto; 15 en la nube ahorra cupo).
+- Medido en una laptop sin GPU (i5-1135G7): `hy-mt2` simple 0.6 s por línea; `qwen3.5:4b` full traduce como Claude pero tarda 16–20 s (Ollama solo reutiliza parte del prompt en caché con ese modelo). El modo full es para PCs con GPU o para la nube.
 - Quita `<think>…</think>` de modelos que razonan y las comillas que el modelo agrega si el original no tenía.
 - Al arrancar se manda una traducción de calentamiento para que el servidor cargue el modelo antes del primer chat.
-- Si falla, Google por 60 s y se vuelve a intentar. `[translate] wait_ms` sube la espera del entrante para PCs lentas.
+- Si falla, se salta 60 s (pasa a Google) y se vuelve a intentar. `[translate] wait_ms` sube la espera del entrante para PCs lentas.
 - `local/Modelfile` crea `hy-mt2` en Ollama con la plantilla oficial de Tencent; la que Ollama genera sola para ese GGUF no pasa el texto al modelo.
 
 ## 5. Hilos y estabilidad
